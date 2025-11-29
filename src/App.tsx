@@ -1,22 +1,43 @@
-import { AlertCircle, Camera, Download, Loader2, Smartphone } from 'lucide-react';
-import { useState } from 'react';
+import {
+  AlertCircle,
+  Camera,
+  Download,
+  Globe,
+  Layout,
+  Loader2,
+  Maximize2,
+  Monitor,
+  RefreshCw,
+  Smartphone,
+  Tablet,
+  ChevronRight
+} from 'lucide-react';
+import { useRef, useState } from 'react';
 
 export default function WebsiteScreenshot() {
   const [url, setUrl] = useState('');
+  const [currentUrl, setCurrentUrl] = useState('');
   const [loading, setLoading] = useState<boolean>(false);
   const [screenshot, setScreenshot] = useState<string | null>(null);
   const [error, setError] = useState<string>('');
+  const [screenSize, setScreenSize] = useState({ width: 425, height: 796, label: 'Mobile' });
+  const iframeRef = useRef<HTMLIFrameElement>(null);
 
-  // API key from environment variable
-  const API_KEY = import.meta.env.VITE_SCREENSHOT_API_KEY || 'demo';
+  const screenSizes = [
+    { width: 375, height: 667, label: 'iPhone SE', icon: Smartphone },
+    { width: 390, height: 844, label: 'iPhone 12/13', icon: Smartphone },
+    { width: 425, height: 796, label: 'Mobile', icon: Smartphone },
+    { width: 768, height: 1024, label: 'Tablet', icon: Tablet },
+    { width: 1024, height: 768, label: 'Landscape', icon: Tablet },
+    { width: 1440, height: 900, label: 'Desktop', icon: Monitor },
+  ];
 
-  const captureScreenshot = async () => {
+  const loadWebsite = () => {
     if (!url) {
       setError('Please enter a URL');
       return;
     }
 
-    // Validate URL
     let validUrl = url;
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
       validUrl = 'https://' + url;
@@ -24,20 +45,27 @@ export default function WebsiteScreenshot() {
 
     try {
       new URL(validUrl);
+      setCurrentUrl(validUrl);
+      setError('');
+      setScreenshot(null);
     } catch {
       setError('Please enter a valid URL');
+    }
+  };
+
+  const captureScreenshot = async () => {
+    if (!iframeRef.current || !currentUrl) {
+      setError('Please load a website first');
       return;
     }
 
     setLoading(true);
     setError('');
-    setScreenshot(null);
 
     try {
-      // Mobile dimensions: 425x796
-      const screenshotUrl = `https://api.screenshotmachine.com?key=${API_KEY}&url=${encodeURIComponent(validUrl)}&dimension=425x796`;
+      const API_KEY = import.meta.env.VITE_SCREENSHOT_API_KEY || 'demo';
+      const screenshotUrl = `https://api.screenshotmachine.com?key=${API_KEY}&url=${encodeURIComponent(currentUrl)}&dimension=${screenSize.width}x${screenSize.height}`;
 
-      // Create an image and wait for it to load
       const img = new Image();
       img.crossOrigin = 'anonymous';
 
@@ -49,7 +77,7 @@ export default function WebsiteScreenshot() {
 
       setScreenshot(screenshotUrl);
     } catch (err) {
-      setError('Failed to capture screenshot. The website may be blocking screenshots or the URL is invalid.');
+      setError('Failed to capture screenshot. Try using the API method instead.');
     } finally {
       setLoading(false);
     }
@@ -60,40 +88,66 @@ export default function WebsiteScreenshot() {
 
     const link = document.createElement('a');
     link.href = screenshot;
-    link.download = `screenshot-${Date.now()}.png`;
+    link.download = `screenshot-${screenSize.label}-${Date.now()}.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-8">
-      <div className="max-w-full mx-auto">
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          <div className="flex items-center gap-3 mb-6">
-            <Camera className="w-8 h-8 text-indigo-600" />
-            <h1 className="text-3xl font-bold text-gray-800">Website Screenshot Tool</h1>
-            <Smartphone className="w-6 h-6 text-gray-500" />
+    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans selection:bg-indigo-100 selection:text-indigo-900">
+      {/* Header */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="bg-indigo-600 p-2 rounded-lg">
+              <Camera className="w-5 h-5 text-white" />
+            </div>
+            <h1 className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-violet-600">
+              SnapShot Pro
+            </h1>
           </div>
+          <div className="flex items-center gap-4 text-sm text-slate-500">
+            <span className="flex items-center gap-1.5">
+              <Globe className="w-4 h-4" />
+              Web Capture Tool
+            </span>
+          </div>
+        </div>
+      </header>
 
-          <p className="text-gray-600 mb-6">
-            Enter any website URL to capture a mobile-sized screenshot (425x796)
-          </p>
-
-          <div className="space-y-4">
-            <div className="flex gap-2">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Control Bar */}
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 mb-8">
+          <div className="flex flex-col lg:flex-row gap-4">
+            {/* URL Input */}
+            <div className="flex-1 relative group">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                <Globe className="w-5 h-5 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
+              </div>
               <input
                 type="text"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                onKeyPress={(e) => e.key === 'Enter' && captureScreenshot()}
+                onKeyPress={(e) => e.key === 'Enter' && loadWebsite()}
                 placeholder="Enter website URL (e.g., example.com)"
-                className="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                className="block w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
               />
+            </div>
+
+            {/* Actions */}
+            <div className="flex gap-3">
+              <button
+                onClick={loadWebsite}
+                className="px-6 py-3 bg-slate-900 text-white rounded-xl hover:bg-slate-800 focus:ring-4 focus:ring-slate-100 transition-all font-medium flex items-center gap-2 shadow-lg shadow-slate-200"
+              >
+                <RefreshCw className="w-5 h-5" />
+                Load
+              </button>
               <button
                 onClick={captureScreenshot}
-                disabled={loading}
-                className="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center gap-2"
+                disabled={loading || !currentUrl}
+                className="px-6 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 focus:ring-4 focus:ring-indigo-100 transition-all font-medium flex items-center gap-2 shadow-lg shadow-indigo-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none"
               >
                 {loading ? (
                   <>
@@ -108,59 +162,174 @@ export default function WebsiteScreenshot() {
                 )}
               </button>
             </div>
+          </div>
 
-            {error && (
-              <div className="flex items-start gap-2 p-4 bg-red-50 border border-red-200 rounded-lg">
-                <AlertCircle className="w-5 h-5 text-red-600 mt-0.5" />
-                <p className="text-red-700">{error}</p>
-              </div>
-            )}
-
-            {screenshot && (
-              <div className="space-y-4 mt-6">
-                <div className="flex justify-between items-center">
-                  <h2 className="text-xl font-semibold text-gray-800">Mobile Screenshot Preview</h2>
+          {/* Device Toolbar */}
+          <div className="mt-6 pt-6 border-t border-slate-100">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider mr-2">Viewport</span>
+              {screenSizes.map((size) => {
+                const Icon = size.icon;
+                const isActive = screenSize.label === size.label;
+                return (
                   <button
-                    onClick={downloadScreenshot}
-                    className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                    key={size.label}
+                    onClick={() => setScreenSize(size)}
+                    className={`
+                      flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all
+                      ${isActive
+                        ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }
+                    `}
                   >
-                    <Download className="w-4 h-4" />
-                    Download
+                    <Icon className={`w-4 h-4 ${isActive ? 'text-indigo-600' : 'text-slate-400'}`} />
+                    {size.label}
+                    <span className={`text-xs ${isActive ? 'text-indigo-400' : 'text-slate-300'}`}>
+                      {size.width}x{size.height}
+                    </span>
                   </button>
-                </div>
-
-                <div className="flex justify-center">
-                  <div className="border-4 border-gray-300 rounded-2xl overflow-hidden shadow-2xl" style={{ width: '425px' }}>
-                    <img
-                      src={screenshot}
-                      alt="Website screenshot"
-                      className="w-full h-auto"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
+                );
+              })}
+            </div>
           </div>
 
-          <div className="mt-8 p-4 bg-blue-50 rounded-lg border border-blue-200">
-            <h3 className="font-semibold text-blue-900 mb-2">How to use:</h3>
-            <ul className="text-blue-800 text-sm space-y-1">
-              <li>• Enter any website URL (with or without https://)</li>
-              <li>• Click "Capture" to take a mobile-sized screenshot (425x796)</li>
-              <li>• Download the screenshot to save it locally</li>
-              <li>• Configure your API key in the .env file: VITE_SCREENSHOT_API_KEY=your_key</li>
-            </ul>
-          </div>
-
-          {API_KEY === 'demo' && (
-            <div className="mt-4 p-4 bg-yellow-50 rounded-lg border border-yellow-200">
-              <p className="text-yellow-800 text-sm">
-                ⚠️ Using demo API key. Add your own key to .env file for production use.
-              </p>
+          {error && (
+            <div className="mt-4 p-4 bg-red-50 border border-red-100 rounded-xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
+              <AlertCircle className="w-5 h-5 text-red-600 mt-0.5" />
+              <p className="text-sm text-red-700 font-medium">{error}</p>
             </div>
           )}
         </div>
-      </div>
+
+        {/* Workspace */}
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
+          {/* Preview Panel */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-slate-800 flex items-center gap-2">
+                <Layout className="w-5 h-5 text-indigo-500" />
+                Live Preview
+              </h2>
+              {currentUrl && (
+                <div className="flex items-center gap-2">
+                  <a
+                    href={currentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1 transition-colors"
+                  >
+                    Open in New Tab
+                    <ChevronRight className="w-3 h-3" />
+                  </a>
+                  <span className="text-xs font-medium px-2.5 py-1 bg-green-100 text-green-700 rounded-full">
+                    Active
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-slate-100 rounded-2xl border border-slate-200 p-8 min-h-[600px] flex items-center justify-center overflow-hidden relative group">
+              <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] opacity-50" />
+
+              {currentUrl ? (
+                <div className="flex flex-col items-center w-full">
+                  <div
+                    className="bg-white rounded-lg shadow-2xl overflow-hidden transition-all duration-500 ease-in-out relative z-10 ring-1 ring-slate-900/5"
+                    style={{
+                      width: screenSize.width,
+                      height: screenSize.height,
+                      transform: 'scale(0.9)', // Scale down to fit better
+                      transformOrigin: 'top center',
+                      marginBottom: `-${screenSize.height * 0.1}px` // Compensate for scale
+                    }}
+                  >
+                    <iframe
+                      ref={iframeRef}
+                      src={currentUrl}
+                      className="w-full h-full bg-white"
+                      title="Website Preview"
+                      sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+                    />
+                  </div>
+                  <div className="mt-8 p-4 bg-yellow-50 border border-yellow-100 rounded-xl max-w-md text-center relative z-20">
+                    <p className="text-xs text-yellow-800">
+                      <strong>Note:</strong> Some websites (like Google, YouTube) block being viewed in a preview window for security.
+                      <br />
+                      The screenshot capture will still work!
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center relative z-10">
+                  <div className="w-20 h-20 bg-white rounded-2xl shadow-sm border border-slate-200 flex items-center justify-center mx-auto mb-4">
+                    <Monitor className="w-10 h-10 text-slate-300" />
+                  </div>
+                  <h3 className="text-slate-900 font-medium mb-1">Ready to Capture</h3>
+                  <p className="text-slate-500 text-sm max-w-xs mx-auto">
+                    Enter a URL above to load the website preview and start capturing screenshots.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Result Panel */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-slate-800 flex items-center gap-2">
+                <Maximize2 className="w-5 h-5 text-indigo-500" />
+                Result
+              </h2>
+              {screenshot && (
+                <button
+                  onClick={downloadScreenshot}
+                  className="text-sm font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1.5 transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  Download PNG
+                </button>
+              )}
+            </div>
+
+            <div className="bg-slate-100 rounded-2xl border border-slate-200 p-8 min-h-[600px] flex items-center justify-center relative">
+              <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] opacity-50" />
+
+              {screenshot ? (
+                <div className="relative z-10 group">
+                  <div className="bg-white rounded-lg shadow-2xl overflow-hidden ring-1 ring-slate-900/5 transition-transform duration-300 hover:scale-[1.02]">
+                    <img
+                      src={screenshot}
+                      alt="Website screenshot"
+                      className="max-w-full h-auto"
+                      style={{ maxHeight: '600px' }}
+                    />
+                  </div>
+                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900/10 backdrop-blur-[1px] rounded-lg">
+                    <button
+                      onClick={downloadScreenshot}
+                      className="bg-white text-slate-900 px-6 py-3 rounded-xl font-medium shadow-xl transform translate-y-2 group-hover:translate-y-0 transition-all flex items-center gap-2"
+                    >
+                      <Download className="w-5 h-5" />
+                      Download Image
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center relative z-10">
+                  <div className="w-20 h-20 bg-white rounded-2xl shadow-sm border border-slate-200 flex items-center justify-center mx-auto mb-4 border-dashed border-2 border-slate-300">
+                    <Camera className="w-10 h-10 text-slate-300" />
+                  </div>
+                  <h3 className="text-slate-900 font-medium mb-1">No Screenshot Yet</h3>
+                  <p className="text-slate-500 text-sm max-w-xs mx-auto">
+                    Your captured screenshots will appear here, ready for download.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
     </div>
   );
 }
