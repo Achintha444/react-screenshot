@@ -124,6 +124,39 @@ function rewriteUrls(content, targetUrl, proxyUrl, contentType) {
         );
     }
 
+    // Inject communication script for iframe control
+    if (contentType && contentType.includes('text/html')) {
+        const script = `
+        <script>
+            (function() {
+                // Send current URL to parent
+                const sendUrl = () => {
+                    try {
+                        window.parent.postMessage({
+                            type: 'URL_CHANGED',
+                            url: '${targetUrl}' // We inject the server-side known target URL
+                        }, '*');
+                    } catch(e) {}
+                };
+                sendUrl();
+
+                // Listen for back command
+                window.addEventListener('message', (event) => {
+                    if (event.data && event.data.type === 'GO_BACK') {
+                        window.history.back();
+                    }
+                });
+            })();
+        </script>
+        `;
+
+        if (content.includes('</body>')) {
+            content = content.replace('</body>', `${script}</body>`);
+        } else {
+            content += script;
+        }
+    }
+
     return content;
 }
 
@@ -159,6 +192,8 @@ app.get('/proxy', async (req, res) => {
             validateStatus: (status) => status < 500,
             responseType: 'arraybuffer' // Get binary data to handle encoding properly
         });
+
+        console.log(response);
 
         const contentType = response.headers['content-type'] || '';
         let content = response.data;

@@ -14,7 +14,7 @@ import {
   ShieldAlert,
   ArrowLeft
 } from 'lucide-react';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 
 export default function WebsiteScreenshot() {
   const [url, setUrl] = useState('');
@@ -26,6 +26,7 @@ export default function WebsiteScreenshot() {
   const [screenSize, setScreenSize] = useState({ width: 425, height: 796, label: 'Mobile' });
   const [useProxy, setUseProxy] = useState(true);
   const [canGoBack, setCanGoBack] = useState(false);
+  const [zoom, setZoom] = useState(100);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const env = import.meta.env;
 
@@ -37,6 +38,8 @@ export default function WebsiteScreenshot() {
     { width: 1024, height: 768, label: 'Landscape', icon: Tablet },
     { width: 1440, height: 900, label: 'Desktop', icon: Monitor },
   ];
+
+  const zoomLevels = [25, 50, 75, 100, 125, 150, 200, 300, 400];
 
   const loadWebsite = () => {
     if (!url) {
@@ -80,42 +83,30 @@ export default function WebsiteScreenshot() {
 
   const goBack = () => {
     if (iframeRef.current && iframeRef.current.contentWindow) {
-      try {
-        iframeRef.current.contentWindow.history.back();
-        setCanGoBack(true);
-      } catch (e) {
-        console.error('Cannot go back:', e);
-      }
+      // Send message to proxy-injected script
+      iframeRef.current.contentWindow.postMessage({ type: 'GO_BACK' }, '*');
     }
   };
 
-  // Listen to iframe navigation to update the current URL for screenshots
-  const handleIframeLoad = () => {
-    if (iframeRef.current && iframeRef.current.contentWindow) {
-      try {
-        const iframeWindow = iframeRef.current.contentWindow;
-        const iframeHref = iframeWindow.location.href;
-
-        // Extract the actual URL if using proxy
-        if (useProxy && iframeHref.includes(env.VITE_PROXY_URL)) {
-          const urlParams = new URLSearchParams(iframeHref.split('?')[1]);
-          const actualUrl = urlParams.get('url');
-          if (actualUrl) {
-            setIframeUrl(actualUrl);
-          }
-        } else if (!useProxy) {
-          setIframeUrl(iframeHref);
+  // Listen to messages from the proxy-injected script
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'URL_CHANGED' && event.data.url) {
+        setIframeUrl(event.data.url);
+        // If we receive a URL change, it implies we might be able to go back
+        // Ideally the proxy would tell us history length, but for now we assume navigation happened
+        if (event.data.url !== currentUrl) {
+          setCanGoBack(true);
         }
-
-        // Check if we can go back
-        setCanGoBack(iframeWindow.history.length > 1);
-      } catch (e) {
-        // Cross-origin restrictions - can't access iframe location
-        // This is expected for cross-origin iframes
-        console.log('Cannot access iframe location (cross-origin)');
       }
-    }
-  };
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [currentUrl]);
+
+  // No longer needed as we use postMessage
+  const handleIframeLoad = () => { };
 
   const captureScreenshot = async () => {
     if (!iframeRef.current || !currentUrl) {
@@ -131,7 +122,7 @@ export default function WebsiteScreenshot() {
 
       // Use the current iframe URL for screenshot, which updates as user navigates
       const targetUrl = iframeUrl || url;
-      const screenshotUrl = `https://api.screenshotmachine.com?key=${API_KEY}&url=${encodeURIComponent(targetUrl)}&dimension=${screenSize.width}x${screenSize.height}`;
+      const screenshotUrl = `https://api.screenshotmachine.com?key=${API_KEY}&url=${encodeURIComponent(targetUrl)}&dimension=${screenSize.width}x${screenSize.height}&format=png&zoom=${zoom}`;
 
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -150,16 +141,12 @@ export default function WebsiteScreenshot() {
     }
   };
 
-  const downloadScreenshot = () => {
+  const openScreenshot = () => {
     if (!screenshot) return;
-
-    const link = document.createElement('a');
-    link.href = screenshot;
-    link.download = `screenshot-${screenSize.label}-${Date.now()}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    window.open(screenshot, '_blank');
   };
+
+
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans selection:bg-indigo-100 selection:text-indigo-900">
@@ -232,7 +219,7 @@ export default function WebsiteScreenshot() {
           </div>
 
           {/* Settings & Toolbar */}
-          <div className="mt-6 pt-6 border-t border-slate-100 flex flex-col sm:flex-col items-start sm:items-center justify-center gap-8">
+          <div className="mt-6 pt-6 border-t border-slate-100 flex flex-col gap-6">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider mr-2">Viewport</span>
               {screenSizes.map((size) => {
@@ -260,20 +247,39 @@ export default function WebsiteScreenshot() {
               })}
             </div>
 
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 text-sm font-medium text-slate-600 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={useProxy}
-                  onChange={(e) => setUseProxy(e.target.checked)}
-                  className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
-                />
-                Use Proxy
-              </label>
-              <div className="group relative">
-                <ShieldAlert className="w-4 h-4 text-slate-400 cursor-help" />
-                <div className="absolute bottom-full right-0 mb-2 w-64 p-3 bg-slate-800 text-white text-xs rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
-                  Enables viewing sites that block iframes (like Google). Requires local proxy server.
+            <div className="flex flex-col flex-wrap items-start gap-6">
+              {/* Zoom Control */}
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Zoom</span>
+                <select
+                  value={zoom}
+                  onChange={(e) => setZoom(Number(e.target.value))}
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all cursor-pointer"
+                >
+                  {zoomLevels.map((level) => (
+                    <option key={level} value={level}>
+                      {level}%
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Proxy Toggle */}
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-2 text-sm font-medium text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={useProxy}
+                    onChange={(e) => setUseProxy(e.target.checked)}
+                    className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
+                  />
+                  Use Proxy
+                </label>
+                <div className="group relative">
+                  <ShieldAlert className="w-4 h-4 text-slate-400 cursor-help" />
+                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 p-3 bg-slate-800 text-white text-xs rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+                    Enables viewing sites that block iframes (like Google). Requires local proxy server.
+                  </div>
                 </div>
               </div>
             </div>
@@ -378,11 +384,11 @@ export default function WebsiteScreenshot() {
               </h2>
               {screenshot && (
                 <button
-                  onClick={downloadScreenshot}
-                  className="text-sm font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1.5 transition-colors"
+                  onClick={openScreenshot}
+                  className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
                 >
-                  <Download className="w-4 h-4" />
-                  Download PNG
+                  <Download className="w-5 h-5" />
+                  Open Image
                 </button>
               )}
             </div>
@@ -402,11 +408,11 @@ export default function WebsiteScreenshot() {
                   </div>
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900/10 backdrop-blur-[1px] rounded-lg">
                     <button
-                      onClick={downloadScreenshot}
+                      onClick={openScreenshot}
                       className="bg-white text-slate-900 px-6 py-3 rounded-xl font-medium shadow-xl transform translate-y-2 group-hover:translate-y-0 transition-all flex items-center gap-2"
                     >
                       <Download className="w-5 h-5" />
-                      Download Image
+                      Open Image
                     </button>
                   </div>
                 </div>
