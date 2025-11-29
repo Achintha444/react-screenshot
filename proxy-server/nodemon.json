@@ -1,0 +1,26 @@
+{
+  "watch": [
+    "proxy-server.js",
+    ".env"
+  ],
+  "ext": "js,json,env",
+  "ignore": [
+    "node_modules/**",
+    "logs/**",
+    "*.log"
+  ],
+  "delay": 1000,
+  "verbose": true,
+  "restartable": "rs",
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "events": {
+    "restart": "echo '🔄 Restarting proxy server due to file changes...'",
+    "crash": "echo '💥 Server crashed - waiting for file changes to restart...'"
+  },
+  "colours": true,
+  "execMap": {
+    "js": "node"
+  }
+}

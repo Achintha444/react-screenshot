@@ -2,6 +2,7 @@
 const express = require('express');
 const cors = require('cors');
 const axios = require('axios');
+const { URL } = require('url');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -17,6 +18,114 @@ app.use(cors({
 app.get('/health', (req, res) => {
     res.json({ status: 'ok', message: 'Proxy server is running' });
 });
+
+// Helper function to rewrite URLs in HTML/CSS
+function rewriteUrls(content, targetUrl, proxyUrl, contentType) {
+    if (!content || typeof content !== 'string') return content;
+
+    const parsedUrl = new URL(targetUrl);
+    const baseUrl = `${parsedUrl.protocol}//${parsedUrl.host}`;
+
+    // For HTML content
+    if (contentType && contentType.includes('text/html')) {
+        // Rewrite absolute URLs
+        content = content.replace(
+            /(href|src|action|data)=["']https?:\/\/[^"']+["']/gi,
+            (match) => {
+                const url = match.match(/["'](https?:\/\/[^"']+)["']/)[1];
+                return match.replace(url, `${proxyUrl}?url=${encodeURIComponent(url)}`);
+            }
+        );
+
+        // Rewrite protocol-relative URLs (//example.com/style.css)
+        content = content.replace(
+            /(href|src|action|data)=["']\/\/[^"']+["']/gi,
+            (match) => {
+                const url = match.match(/["'](\/\/[^"']+)["']/)[1];
+                const fullUrl = `${parsedUrl.protocol}${url}`;
+                return match.replace(url, `${proxyUrl}?url=${encodeURIComponent(fullUrl)}`);
+            }
+        );
+
+        // Rewrite root-relative URLs (/path/to/resource)
+        content = content.replace(
+            /(href|src|action|data)=["'](\/[^"']*?)["']/gi,
+            (match, attr, path) => {
+                if (path.startsWith('//')) return match; // Already handled above
+                const fullUrl = `${baseUrl}${path}`;
+                return `${attr}="${proxyUrl}?url=${encodeURIComponent(fullUrl)}"`;
+            }
+        );
+
+        // Rewrite relative URLs (./path or path/to/resource)
+        content = content.replace(
+            /(href|src|action|data)=["'](?!https?:\/\/|\/\/|\/|#|data:)([^"']+)["']/gi,
+            (match, attr, path) => {
+                const currentDir = targetUrl.substring(0, targetUrl.lastIndexOf('/') + 1);
+                const fullUrl = new URL(path, currentDir).href;
+                return `${attr}="${proxyUrl}?url=${encodeURIComponent(fullUrl)}"`;
+            }
+        );
+
+        // Add base tag to help with relative URLs
+        if (!content.includes('<base')) {
+            content = content.replace(
+                /<head>/i,
+                `<head>\n  <base href="${baseUrl}/">`
+            );
+        }
+
+        // Rewrite inline styles with url()
+        content = content.replace(
+            /url\(['"]?(?!data:)([^'")\s]+)['"]?\)/gi,
+            (match, url) => {
+                if (url.startsWith('http://') || url.startsWith('https://')) {
+                    return `url('${proxyUrl}?url=${encodeURIComponent(url)}')`;
+                }
+                const fullUrl = new URL(url, baseUrl).href;
+                return `url('${proxyUrl}?url=${encodeURIComponent(fullUrl)}')`;
+            }
+        );
+    }
+
+    // For CSS content
+    if (contentType && contentType.includes('text/css')) {
+        // Rewrite url() in CSS
+        content = content.replace(
+            /url\(['"]?(?!data:)([^'")\s]+)['"]?\)/gi,
+            (match, url) => {
+                if (url.startsWith('http://') || url.startsWith('https://')) {
+                    return `url('${proxyUrl}?url=${encodeURIComponent(url)}')`;
+                }
+                if (url.startsWith('//')) {
+                    const fullUrl = `${parsedUrl.protocol}${url}`;
+                    return `url('${proxyUrl}?url=${encodeURIComponent(fullUrl)}')`;
+                }
+                if (url.startsWith('/')) {
+                    const fullUrl = `${baseUrl}${url}`;
+                    return `url('${proxyUrl}?url=${encodeURIComponent(fullUrl)}')`;
+                }
+                const currentDir = targetUrl.substring(0, targetUrl.lastIndexOf('/') + 1);
+                const fullUrl = new URL(url, currentDir).href;
+                return `url('${proxyUrl}?url=${encodeURIComponent(fullUrl)}')`;
+            }
+        );
+
+        // Rewrite @import statements
+        content = content.replace(
+            /@import\s+['"]([^'"]+)['"]/gi,
+            (match, url) => {
+                if (url.startsWith('http://') || url.startsWith('https://')) {
+                    return `@import '${proxyUrl}?url=${encodeURIComponent(url)}'`;
+                }
+                const fullUrl = new URL(url, baseUrl).href;
+                return `@import '${proxyUrl}?url=${encodeURIComponent(fullUrl)}'`;
+            }
+        );
+    }
+
+    return content;
+}
 
 // Main proxy endpoint
 app.get('/proxy', async (req, res) => {
@@ -38,32 +147,44 @@ app.get('/proxy', async (req, res) => {
         // Fetch the target website
         const response = await axios.get(targetUrl, {
             headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-                'Accept-Language': 'en-US,en;q=0.5',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.9',
                 'Accept-Encoding': 'gzip, deflate, br',
-                'DNT': '1',
-                'Connection': 'keep-alive',
-                'Upgrade-Insecure-Requests': '1'
+                'Cache-Control': 'no-cache',
+                'Pragma': 'no-cache'
             },
-            timeout: 15000, // 15 second timeout
+            timeout: 30000, // 30 second timeout
             maxRedirects: 5,
-            validateStatus: (status) => status < 500 // Accept any status < 500
+            validateStatus: (status) => status < 500,
+            responseType: 'arraybuffer' // Get binary data to handle encoding properly
         });
 
-        // Set response headers (remove frame-blocking headers)
-        res.setHeader('Content-Type', response.headers['content-type'] || 'text/html');
-        res.setHeader('Access-Control-Allow-Origin', '*');
+        const contentType = response.headers['content-type'] || '';
+        let content = response.data;
 
-        // Remove headers that block iframes
-        const headersToRemove = [
-            'x-frame-options',
-            'content-security-policy',
-            'x-content-security-policy'
-        ];
+        // Convert buffer to string for text content
+        if (contentType.includes('text/') || contentType.includes('application/javascript') || contentType.includes('application/json')) {
+            content = content.toString('utf-8');
+
+            // Get the proxy URL (where this server is accessible)
+            const proxyUrl = `${req.protocol}://${req.get('host')}/proxy`;
+
+            // Rewrite URLs in the content
+            content = rewriteUrls(content, targetUrl, proxyUrl, contentType);
+        }
+
+        // Set response headers
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+        // Remove frame-blocking headers
+        // (X-Frame-Options and CSP are not set, which allows framing)
 
         // Send the response
-        res.send(response.data);
+        res.send(content);
 
     } catch (error) {
         console.error('Proxy error:', error.message);
